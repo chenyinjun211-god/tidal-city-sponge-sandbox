@@ -1,0 +1,6 @@
+node_modules/
+dist/
+recordings/
+*.log
+shots/console-log.txt
+.DS_Store

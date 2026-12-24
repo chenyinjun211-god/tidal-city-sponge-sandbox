@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e2a3a'/%3E%3Cpath d='M4 20c4-3 8 3 12 0s8 3 12 0v6H4z' fill='%2338bdf8'/%3E%3Cpath d='M6 15l5-6 4 4 4-7 7 9z' fill='%237dd3fc'/%3E%3C/svg%3E" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>潮汐城市 · 可回溯的海绵城市沙盘</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D 画布挂载点 -->
+      <main id="viewport"></main>
+
+      <!-- 顶部标题条 -->
+      <header id="topbar">
+        <div class="brand">
+          <span class="brand-logo">潮</span>
+          <div class="brand-text">
+            <h1>潮汐城市 <small>可回溯的海绵城市沙盘</small></h1>
+            <p>降雨 → 径流 → 河水位 → 低洼积水 → 交通减速 → 能耗变化</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span id="quality-badge" class="badge">画质：高</span>
+          <button id="btn-chrome" class="ghost-btn" title="隐藏/显示界面（H）">沉浸模式 H</button>
+        </div>
+      </header>
+
+      <!-- 左侧参数面板 -->
+      <aside id="panel-left" class="panel">
+        <section class="card">
+          <h2>① 情景参数</h2>
+          <div class="ctrl">
+            <div class="ctrl-row"><label for="sl-rain">降雨强度</label><span id="val-rain" class="val">0%</span></div>
+            <input id="sl-rain" type="range" min="0" max="100" step="1" value="0" />
+            <div class="mini-row">
+              <button id="btn-weather" class="mini-btn">☀ 切换降雨</button>
+              <span class="hint-text">拖动即变，雨幕与积水实时响应</span>
+            </div>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label for="sl-imp">不透水地表比例</label><span id="val-imp" class="val">82%</span></div>
+            <input id="sl-imp" type="range" min="0" max="100" step="1" value="82" />
+            <p class="why">越高，雨水越快汇成地表径流</p>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label for="sl-green">绿色屋顶比例</label><span id="val-green" class="val">10%</span></div>
+            <input id="sl-green" type="range" min="0" max="100" step="1" value="10" />
+            <p class="why">屋顶先存雨、慢释放，延缓洪峰</p>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-row"><label for="sl-tank">调蓄池数量</label><span id="val-tank" class="val">0 座</span></div>
+            <input id="sl-tank" type="range" min="0" max="6" step="1" value="0" />
+            <p class="why">地下调蓄池削峰，并降低河流水位</p>
+          </div>
+          <label class="check-row">
+            <input id="ck-perm" type="checkbox" />
+            <span>透水铺装（人行道 / 停车场增加下渗）</span>
+          </label>
+        </section>
+
+        <section class="card accent-card">
+          <h2>② 三步完成「降雨 → 干预 → 对比」</h2>
+          <button id="btn-demo" class="primary-btn">▶ 一键演示 60 秒因果链</button>
+          <div class="btn-grid">
+            <button id="btn-rain" class="step-btn"><b>1</b>暴雨情景</button>
+            <button id="btn-intervene" class="step-btn good"><b>2</b>海绵干预</button>
+            <button id="btn-compare" class="step-btn compare"><b>3</b>分屏对比</button>
+          </div>
+          <div class="btn-grid">
+            <button id="btn-snapshot" class="sub-btn">记录「干预前」快照</button>
+            <button id="btn-exit-compare" class="sub-btn" hidden>退出分屏</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>③ 镜头预设</h2>
+          <div class="btn-grid three">
+            <button id="cam-pano" class="sub-btn">城市全景</button>
+            <button id="cam-river" class="sub-btn">河流近景</button>
+            <button id="cam-top" class="sub-btn">街区俯视</button>
+          </div>
+          <div class="btn-grid">
+            <button id="cam-street" class="sub-btn">街景漫游</button>
+            <button id="cam-orbit" class="sub-btn">恢复轨道</button>
+          </div>
+          <p class="hint-text">左键旋转 · 滚轮缩放 · 右键平移；俯视后可继续旋转缩放</p>
+        </section>
+
+        <section class="card">
+          <h2>④ 数据与自检</h2>
+          <div class="btn-grid">
+            <button id="exp-json" class="sub-btn">导出参数 JSON</button>
+            <button id="exp-csv" class="sub-btn">导出指标 CSV</button>
+            <button id="exp-jsonl" class="sub-btn">导出事件 JSONL</button>
+            <button id="btn-selfcheck" class="sub-btn">确定性自检 ×3</button>
+            <button id="btn-reset" class="sub-btn danger">重置默认场景</button>
+          </div>
+          <pre id="selfcheck-out" class="selfcheck-out" hidden></pre>
+        </section>
+      </aside>
+
+      <!-- 右侧指标面板 -->
+      <aside id="panel-right" class="panel">
+        <section class="card metrics-card">
+          <h2>实时指标</h2>
+          <div class="metric" id="m-flood-card">
+            <div class="m-label">积水面积</div>
+            <div class="m-value"><span id="m-flood">0.00</span><em>万㎡</em></div>
+            <div class="m-bar"><i id="bar-flood"></i></div>
+          </div>
+          <div class="metric" id="m-depth-card">
+            <div class="m-label">最大水深</div>
+            <div class="m-value"><span id="m-depth">0.00</span><em>m</em></div>
+            <div class="depth-scale"><span style="background:#9be7ff"></span><span style="background:#4fc3f7"></span><span style="background:#1e88e5"></span><span style="background:#0d47a1"></span></div>
+          </div>
+          <div class="metric" id="m-traffic-card">
+            <div class="m-label">道路通行效率</div>
+            <div class="m-value"><span id="m-traffic">100</span><em>%</em></div>
+            <div class="m-bar good"><i id="bar-traffic"></i></div>
+          </div>
+          <div class="metric" id="m-energy-card">
+            <div class="m-label">区域能耗指数</div>
+            <div class="m-value"><span id="m-energy">100</span><em></em></div>
+            <div class="m-bar energy"><i id="bar-energy"></i></div>
+          </div>
+          <div class="metric-sub">
+            <div><span>河流水位</span><b id="m-river">0.30 m</b></div>
+            <div><span>管网径流</span><b id="m-runoff">0.0 m³/s</b></div>
+            <div><span>调蓄蓄水</span><b id="m-tank">0 m³</b></div>
+          </div>
+        </section>
+
+        <section class="card chain-card">
+          <h2>因果链现在走到哪</h2>
+          <ol id="chain-list" class="chain">
+            <li data-k="rain">降雨落地</li>
+            <li data-k="runoff">硬化地面快速汇流</li>
+            <li data-k="river">河水上涨 / 调蓄削峰</li>
+            <li data-k="flood">低洼区积水</li>
+            <li data-k="traffic">车辆减速 · 通行下降</li>
+            <li data-k="energy">拥堵与排涝推高能耗</li>
+          </ol>
+        </section>
+
+        <section class="card">
+          <h2>30 秒指标趋势</h2>
+          <canvas id="spark" width="440" height="180"></canvas>
+          <div class="legend">
+            <span><i style="background:#38bdf8"></i>积水</span>
+            <span><i style="background:#f59e0b"></i>水深</span>
+            <span><i style="background:#34d399"></i>通行</span>
+            <span><i style="background:#f87171"></i>能耗</span>
+            <span><i style="background:#a78bfa"></i>河水</span>
+          </div>
+        </section>
+
+        <section class="card events-card">
+          <h2>事件记录 <span class="tip">（同步导出 JSONL）</span></h2>
+          <ul id="event-log" class="event-log"></ul>
+        </section>
+      </aside>
+
+      <!-- 底部时间轴 -->
+      <footer id="timeline">
+        <div class="tl-buttons">
+          <button id="btn-reset-sim" class="tl-btn" title="重置模拟">⏮</button>
+          <button id="btn-play" class="tl-btn play" title="暂停 / 继续">⏸</button>
+          <button id="btn-replay" class="tl-btn" title="回放最近30秒">↺ 回放30秒</button>
+          <div class="speed-group" id="speed-group">
+            <button data-speed="0.5" class="sp-btn">0.5×</button>
+            <button data-speed="1" class="sp-btn active">1×</button>
+            <button data-speed="2" class="sp-btn">2×</button>
+          </div>
+        </div>
+        <div class="tl-track">
+          <div class="tl-labels"><span id="tl-mode">实时模拟</span><span id="tl-time">T+00:00 / 00:30</span></div>
+          <input id="tl-slider" type="range" min="0" max="299" step="1" value="299" />
+          <div class="tl-hint">固定步长 0.1s · 确定性模拟 · 拖动滑块可回溯最近 30 秒每一个瞬间</div>
+        </div>
+      </footer>
+
+      <!-- 分屏对比标签与分隔线 -->
+      <div id="compare-overlay" hidden>
+        <div class="cmp-label left"><b>干预前</b><span id="cmp-before-sub">暴雨硬化情景</span></div>
+        <div class="cmp-label right good"><b>干预后</b><span id="cmp-after-sub">海绵城市方案</span></div>
+        <div id="cmp-divider"></div>
+      </div>
+
+      <!-- 3D 中文标注层 -->
+      <div id="annotations"></div>
+
+      <!-- 建筑信息卡 -->
+      <div id="building-card" class="pop-card" hidden>
+        <button id="bc-close" class="pop-close">×</button>
+        <h3 id="bc-name">建筑</h3>
+        <div id="bc-body"></div>
+      </div>
+
+      <!-- 全局提示 -->
+      <div id="toast" hidden></div>
+
+      <!-- 加载层 -->
+      <div id="loading">
+        <div class="loading-box">
+          <div class="loading-wave"><span></span><span></span><span></span></div>
+          <p>正在程序化生成潮汐城市…</p>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

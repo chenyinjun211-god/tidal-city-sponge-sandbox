@@ -1,0 +1,22 @@
+{
+  "name": "tidal-city-sponge-sandbox",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "潮汐城市：可回溯的海绵城市沙盘 — Three.js + Vite + TypeScript 程序化3D演示",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "shots": "node scripts/shot.mjs"
+  },
+  "dependencies": {
+    "three": "latest"
+  },
+  "devDependencies": {
+    "@types/three": "latest",
+    "puppeteer-core": "latest",
+    "typescript": "latest",
+    "vite": "latest"
+  }
+}
