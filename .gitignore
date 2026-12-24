@@ -3,4 +3,5 @@ dist/
 recordings/
 *.log
 shots/console-log.txt
+.workbuddy/
 .DS_Store
