@@ -41,6 +41,7 @@ body,
   font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC",
     "Source Han Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
 }
 
 button,
@@ -911,6 +912,9 @@ input[type="range"]::-moz-range-thumb {
   right: calc(var(--right-w) + 28px);
   top: 90px;
   width: 286px;
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(9, 27, 42, 0.94);
   backdrop-filter: blur(16px);
   border: 1px solid rgba(56, 189, 248, 0.4);
@@ -1070,7 +1074,9 @@ body.chrome-hidden #panel-right,
 body.chrome-hidden #timeline,
 body.chrome-hidden #annotations,
 body.chrome-hidden #building-card,
-body.chrome-hidden #btn-chrome {
+body.chrome-hidden #btn-chrome,
+body.chrome-hidden .panel-fab,
+body.chrome-hidden #panel-scrim {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s;
@@ -1127,5 +1133,284 @@ body.chrome-hidden #compare-overlay #cmp-divider {
   }
   .cmp-label.right {
     right: 14px;
+  }
+}
+
+/* ============================================================
+   优化增补：键盘焦点 / 移动抽屉 FAB / 启动兜底 / 安全区 / 降级动效
+   桌面端（>1024px）FAB 与遮罩保持隐藏，不影响既有布局与截图。
+   ============================================================ */
+
+/* 统一键盘焦点环（鼠标点击不触发 :focus-visible） */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 7px;
+}
+
+/* 窄屏面板抽屉开关：默认（桌面）隐藏，仅在 ≤1024px 媒体查询内显示 */
+.panel-fab {
+  display: none;
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  z-index: 22;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #eaf7ff;
+  background: rgba(9, 27, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(12px);
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.panel-fab:hover {
+  border-color: var(--accent);
+  background: rgba(14, 42, 63, 0.96);
+}
+.panel-fab:active {
+  transform: scale(0.96);
+}
+.panel-fab.left {
+  left: calc(12px + env(safe-area-inset-left, 0px));
+}
+.panel-fab.right {
+  right: calc(12px + env(safe-area-inset-right, 0px));
+}
+
+/* 抽屉打开时的遮罩 */
+#panel-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  background: rgba(3, 10, 18, 0.52);
+  backdrop-filter: blur(2px);
+}
+#panel-scrim.show {
+  display: block;
+  animation: scrim-in 0.22s ease;
+}
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 启动失败兜底卡片 */
+#fatal-error {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 40%, #10324a, #06131e 75%);
+}
+#fatal-error.show {
+  display: grid;
+}
+.fatal-card {
+  width: min(520px, 92vw);
+  background: rgba(9, 27, 42, 0.96);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+  padding: 26px 26px 22px;
+  text-align: center;
+}
+.fatal-card h2 {
+  font-size: 19px;
+  margin-bottom: 12px;
+  color: #fecaca;
+}
+.fatal-msg {
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--text-dim);
+}
+.fatal-detail {
+  margin-top: 12px;
+  max-height: 160px;
+  overflow: auto;
+  text-align: left;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #fca5a5;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(248, 113, 113, 0.22);
+  border-radius: 10px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.fatal-card .primary-btn {
+  margin-top: 18px;
+  min-width: 168px;
+}
+
+/* 禁用 JavaScript 提示 */
+.noscript-warn {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  text-align: center;
+  font-size: 16px;
+  line-height: 1.8;
+  color: #e6f1f8;
+  background: #071521;
+}
+
+/* 尊重系统「减少动态效果」设置 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 平板 / 手机：接通抽屉层级、安全区与更紧凑的间距 */
+@media (max-width: 1024px) {
+  .panel-fab {
+    display: inline-flex;
+  }
+  #panel-left.open,
+  #panel-right.open {
+    z-index: 31;
+  }
+  #panel-left,
+  #panel-right {
+    top: calc(72px + env(safe-area-inset-top, 0px));
+    bottom: calc(var(--bottom-h) + 26px + env(safe-area-inset-bottom, 0px));
+  }
+  #topbar {
+    padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    padding-right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+  #timeline {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  /* 中窄屏回放按钮恢复自适应宽度，避免固定 38px 把中文标签挤成竖排 */
+  #btn-replay {
+    width: auto;
+    padding: 0 12px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  #toast {
+    bottom: calc(var(--bottom-h) + 20px + env(safe-area-inset-bottom, 0px));
+    max-width: 88vw;
+  }
+  .pop-card {
+    top: calc(80px + env(safe-area-inset-top, 0px));
+    max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px));
+  }
+}
+
+/* 窄屏手机：进一步压缩顶栏与时间轴，避免拥挤 */
+@media (max-width: 480px) {
+  /* 时间轴换为两行后实际更高，同步抬高面板/Toast 的避让基准 */
+  :root {
+    --bottom-h: 112px;
+  }
+  .brand {
+    gap: 9px;
+  }
+  .brand-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
+  .brand-text h1 {
+    font-size: 15.5px;
+  }
+  .brand-text p {
+    display: none;
+  }
+  #quality-badge {
+    display: none;
+  }
+  #btn-chrome {
+    padding: 0 12px;
+    font-size: 12px;
+  }
+  .panel-fab {
+    height: 38px;
+    padding: 0 13px;
+  }
+  /* 时间轴改为上下两行：第一行按钮组，第二行滑块与时间标签，
+     避免固定 38px 宽的回放按钮把文字挤成竖排、轨道被压成窄列 */
+  #timeline {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .tl-buttons {
+    display: grid;
+    grid-template-columns: 40px 48px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  #btn-replay {
+    width: auto;
+    height: 38px;
+    padding: 0;
+    font-size: 0; /* 隐藏原长文案，改用紧凑的 ::before 文案 */
+    white-space: nowrap;
+  }
+  #btn-replay::before {
+    content: "↺ 回放";
+    font-size: 12px;
+  }
+  .speed-group {
+    margin-left: 0;
+  }
+  .speed-group .sp-btn {
+    padding: 8px 9px;
+  }
+  .tl-track {
+    width: 100%;
+  }
+  .tl-labels,
+  #tl-mode,
+  #tl-time {
+    white-space: nowrap;
+  }
+  #toast {
+    font-size: 12.5px;
+    padding: 10px 16px;
+  }
+  .pop-card {
+    right: 12px;
+    width: calc(100vw - 24px);
+  }
+  /* 3D 标注在窄屏允许换行并限制宽度，配合 JS 边缘钳制避免溢出裁切。
+     注意：flex 列容器里仅设 max-width 会让中文按单字收缩成竖条，
+     必须给 tag 自身 max-content 首选宽度 + 百分比上限。 */
+  .anno {
+    max-width: 52vw;
+  }
+  .anno .anno-tag {
+    width: max-content;
+    max-width: 52vw;
+    white-space: normal;
+    text-align: center;
   }
 }

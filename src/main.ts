@@ -24,11 +24,49 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
 };
 
 // ------------------------------------------------------------
+// 启动失败兜底：WebGL 不可用或初始化异常时给出可操作提示，
+// 避免 #loading 永久停留；同时通知截图脚本的错误钩子。
+// ------------------------------------------------------------
+function showFatalError(err: unknown): void {
+  console.error('[潮汐城市] 启动失败：', err);
+  const overlay = document.getElementById('fatal-error');
+  const detail = overlay?.querySelector<HTMLElement>('.fatal-detail');
+  const loading = document.getElementById('loading');
+  if (detail) {
+    detail.textContent = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  }
+  if (loading) loading.style.display = 'none';
+  if (overlay) overlay.classList.add('show');
+  const w = window as unknown as { __SHOT_ERROR__?: string };
+  w.__SHOT_ERROR__ = err instanceof Error ? err.message : String(err);
+}
+
+// 启动完成前的未捕获错误 / Promise 异常也走统一兜底；
+// 启动完成后（__APP_READY__）不再用全屏遮罩打断正常演示。
+window.addEventListener('error', (e) => {
+  if ((window as unknown as { __APP_READY__?: boolean }).__APP_READY__ !== true) {
+    showFatalError(e.error ?? e.message);
+  }
+});
+window.addEventListener('unhandledrejection', (e) => {
+  if ((window as unknown as { __APP_READY__?: boolean }).__APP_READY__ !== true) {
+    showFatalError(e.reason);
+  }
+});
+document.getElementById('fatal-reload')?.addEventListener('click', () => window.location.reload());
+
+// ------------------------------------------------------------
 // 启动核心
 // ------------------------------------------------------------
 const sim = new Simulation();
 const viewport = $('viewport');
-const scene = new SceneManager(viewport, sim);
+let scene: SceneManager;
+try {
+  scene = new SceneManager(viewport, sim);
+} catch (err) {
+  showFatalError(err);
+  throw err;
+}
 
 const qualityBadge = $<HTMLSpanElement>('quality-badge');
 const Q_NAMES = ['高', '均衡', '流畅'];
@@ -99,6 +137,43 @@ const toastEl = $('toast');
 const loadingEl = $('loading');
 const btnChrome = $<HTMLButtonElement>('btn-chrome');
 
+// 窄屏（≤1024px）抽屉控件；桌面端由 CSS 隐藏，不参与布局
+const panelLeft = $('panel-left');
+const panelRight = $('panel-right');
+const fabLeft = $<HTMLButtonElement>('fab-left');
+const fabRight = $<HTMLButtonElement>('fab-right');
+const panelScrim = $('panel-scrim');
+const mobileQuery = window.matchMedia('(max-width: 1024px)');
+
+function closeMobilePanels(): void {
+  panelLeft.classList.remove('open');
+  panelRight.classList.remove('open');
+  panelScrim.classList.remove('show');
+  fabLeft.setAttribute('aria-expanded', 'false');
+  fabRight.setAttribute('aria-expanded', 'false');
+}
+
+function toggleMobilePanel(which: 'left' | 'right'): void {
+  const target = which === 'left' ? panelLeft : panelRight;
+  const other = which === 'left' ? panelRight : panelLeft;
+  const fab = which === 'left' ? fabLeft : fabRight;
+  const otherFab = which === 'left' ? fabRight : fabLeft;
+  const willOpen = !target.classList.contains('open');
+  other.classList.remove('open');
+  otherFab.setAttribute('aria-expanded', 'false');
+  target.classList.toggle('open', willOpen);
+  fab.setAttribute('aria-expanded', String(willOpen));
+  panelScrim.classList.toggle('show', willOpen);
+}
+
+fabLeft.addEventListener('click', () => toggleMobilePanel('left'));
+fabRight.addEventListener('click', () => toggleMobilePanel('right'));
+panelScrim.addEventListener('click', closeMobilePanels);
+// 跨回桌面断点时清理抽屉状态，避免残留 open 影响桌面布局
+mobileQuery.addEventListener('change', (e) => {
+  if (!e.matches) closeMobilePanels();
+});
+
 // ------------------------------------------------------------
 // 全局界面状态
 // ------------------------------------------------------------
@@ -140,6 +215,22 @@ function setSliderFill(input: HTMLInputElement): void {
   input.style.setProperty('--fill', `${clamp(pct, 0, 100)}%`);
 }
 
+// HUD 约 10Hz 刷新：缓存上次写入值，数值未变化时跳过 DOM 写入与样式失效
+const hudTextCache = new WeakMap<HTMLElement, string>();
+const hudWidthCache = new WeakMap<HTMLElement, string>();
+function setHudText(el: HTMLElement, value: string): void {
+  if (hudTextCache.get(el) !== value) {
+    hudTextCache.set(el, value);
+    el.textContent = value;
+  }
+}
+function setHudWidth(el: HTMLElement, value: string): void {
+  if (hudWidthCache.get(el) !== value) {
+    hudWidthCache.set(el, value);
+    el.style.width = value;
+  }
+}
+
 function toast(message: string, kind: '' | 'good' | 'warn' = ''): void {
   window.clearTimeout(toastTimer);
   toastEl.textContent = message;
@@ -177,6 +268,11 @@ function syncControls(): void {
 }
 
 function commitParams(patch: Partial<SimParams>): void {
+  // 用户手动改参数即接管场景：终止自动演示，避免旧定时器随后覆盖用户操作
+  if (demoRunning) {
+    clearDemoTimers();
+    resetDemoButton();
+  }
   exitReplay(true); // 改参数即回到实时，让新参数立刻参与模拟
   sim.setParams(patch);
   syncControls();
@@ -302,6 +398,11 @@ btnRain.addEventListener('click', () => {
 });
 
 btnIntervene.addEventListener('click', () => {
+  // 用户手动干预即接管场景，终止自动演示的后续脚本
+  if (demoRunning) {
+    clearDemoTimers();
+    resetDemoButton();
+  }
   // 干预前自动留证，保证「1 暴雨 → 2 干预 → 3 对比」三步闭环
   compareSnapshot = sim.captureSnapshot('干预前');
   exitReplay(true);
@@ -369,13 +470,35 @@ function toggleChrome(): void {
 }
 btnChrome.addEventListener('click', toggleChrome);
 window.addEventListener('keydown', (e) => {
-  const tag = (e.target as HTMLElement | null)?.tagName;
+  // 带修饰键的组合键（如 Ctrl+R / Ctrl+S）交给浏览器，不拦截
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  const target = e.target as HTMLElement | null;
+  const tag = target?.tagName;
+  const typing =
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target?.isContentEditable === true;
+
   if (e.key === 'h' || e.key === 'H') {
-    if (tag !== 'INPUT' && tag !== 'TEXTAREA') toggleChrome();
+    if (!typing) toggleChrome();
   }
-  if (e.code === 'Space' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'BUTTON') {
+
+  if (e.code === 'Space' && !typing && tag !== 'BUTTON') {
     e.preventDefault();
     togglePlay();
+  }
+
+  // Esc 按层级关闭：建筑信息卡 → 移动抽屉 → 分屏对比
+  if (e.key === 'Escape') {
+    if (!buildingCard.hidden) {
+      buildingCard.hidden = true;
+    } else if (panelLeft.classList.contains('open') || panelRight.classList.contains('open')) {
+      closeMobilePanels();
+    } else if (compareActive) {
+      resetCompare();
+    }
   }
 });
 
@@ -451,20 +574,29 @@ tlSlider.addEventListener('input', () => {
 // ------------------------------------------------------------
 // 导出与自检
 // ------------------------------------------------------------
+function safeExport(label: string, doExport: () => void, successMsg: string): void {
+  try {
+    doExport();
+    toast(successMsg, 'good');
+  } catch (err) {
+    console.error(`[潮汐城市] ${label}导出失败：`, err);
+    toast(`${label}导出失败，请重试或更换浏览器`, 'warn');
+  }
+}
+
 $('exp-json').addEventListener('click', () => {
-  exportParamsJSON(sim.params, {
-    当前模拟时间_s: Number(sim.t.toFixed(2)),
-    当前指标: sim.metrics
-  });
-  toast('参数 JSON 已导出');
+  safeExport('参数 JSON', () => {
+    exportParamsJSON(sim.params, {
+      当前模拟时间_s: Number(sim.t.toFixed(2)),
+      当前指标: sim.metrics
+    });
+  }, '参数 JSON 已导出');
 });
 $('exp-csv').addEventListener('click', () => {
-  exportMetricsCSV(sim.history);
-  toast(`已导出最近 ${sim.history.length} 帧指标 CSV`);
+  safeExport('指标 CSV', () => exportMetricsCSV(sim.history), `已导出最近 ${sim.history.length} 帧指标 CSV`);
 });
 $('exp-jsonl').addEventListener('click', () => {
-  exportEventsJSONL(sim.events);
-  toast(`已导出 ${sim.events.length} 条事件 JSONL`);
+  safeExport('事件 JSONL', () => exportEventsJSONL(sim.events), `已导出 ${sim.events.length} 条事件 JSONL`);
 });
 
 function runSelfCheck(): { ok: boolean; runs: unknown[] } {
@@ -602,7 +734,34 @@ sim.layout.tanks.forEach((t, i) => {
   makeAnno(`<b>${t.name}</b><br>调蓄 ${t.capacity} m³`, 'good', t.x, 1.4, t.z, () => sim.params.tanks > i);
 });
 
+// 标注尺寸缓存：尺寸只在断点/字体就绪后变化，避免每帧读取 offsetWidth/Height 强制布局
+const annoSizeCache = new WeakMap<HTMLElement, { halfW: number; h: number }>();
+function invalidateAnnoSizeCache(): void {
+  for (const a of annos) annoSizeCache.delete(a.el);
+}
+window.addEventListener('resize', invalidateAnnoSizeCache);
+if (document.fonts) {
+  void document.fonts.ready.then(() => invalidateAnnoSizeCache());
+}
+
+interface LaidAnno {
+  a: Anno;
+  x: number;
+  y: number;
+  halfW: number;
+  h: number;
+}
+
 function updateAnnotations(): void {
+  const edge = 6;
+  const vw = window.innerWidth;
+  const narrow = vw <= 1024;
+  // 窄屏顶部让开 FAB/顶栏，底部让开加高的时间轴；桌面保持原有锚点位置
+  const topLimit = narrow ? 120 : edge;
+  const bottomLimit = narrow ? (vw <= 480 ? 128 : 118) : edge;
+  const vh = window.innerHeight;
+  const laid: LaidAnno[] = [];
+
   for (const a of annos) {
     if (a.visible && !a.visible()) {
       a.el.style.display = 'none';
@@ -615,8 +774,56 @@ function updateAnnotations(): void {
     }
     a.el.style.display = '';
     a.el.style.opacity = '1';
-    a.el.style.left = `${p.x}px`;
-    a.el.style.top = `${p.y}px`;
+    let size = annoSizeCache.get(a.el);
+    if (!size) {
+      size = { halfW: a.el.offsetWidth / 2, h: a.el.offsetHeight };
+      annoSizeCache.set(a.el, size);
+    }
+    // 标注以锚点为中心（translate -50%,-100%），靠近边缘时整体内收，避免被裁切或压住 FAB/时间轴
+    const minX = size.halfW + edge;
+    const x = Math.min(Math.max(p.x, minX), Math.max(minX, vw - size.halfW - edge));
+    const minY = topLimit + size.h;
+    const maxY = Math.max(minY, vh - bottomLimit);
+    const y = Math.min(Math.max(p.y, minY), maxY);
+    laid.push({ a, x, y, halfW: size.halfW, h: size.h });
+  }
+
+  // 窄屏相机取景内标注密度高，边缘钳制后可能互相压住；沿竖直方向做少量分离。
+  // 仅在窄屏且确实相交时调整，桌面端坐标与历史版本完全一致。
+  if (narrow) {
+    const gap = 8;
+    for (let pass = 0; pass < 4; pass++) {
+      let moved = false;
+      for (let i = 0; i < laid.length; i++) {
+        for (let j = i + 1; j < laid.length; j++) {
+          const A = laid[i];
+          const B = laid[j];
+          const overlapX = Math.min(A.x + A.halfW, B.x + B.halfW) - Math.max(A.x - A.halfW, B.x - B.halfW);
+          if (overlapX + gap <= 0) continue;
+          // 元素矩形顶边 = y - h，底边 = y（CSS translate -100%）
+          const overlapY = Math.min(A.y, B.y) - Math.max(A.y - A.h, B.y - B.h);
+          if (overlapY + gap <= 0) continue;
+          const shift = (overlapY + gap) / 2;
+          if (A.y <= B.y) {
+            A.y -= shift;
+            B.y += shift;
+          } else {
+            A.y += shift;
+            B.y -= shift;
+          }
+          for (const L of [A, B]) {
+            L.y = Math.min(Math.max(L.y, topLimit + L.h), Math.max(topLimit + L.h, vh - bottomLimit));
+          }
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+
+  for (const L of laid) {
+    L.a.el.style.left = `${L.x}px`;
+    L.a.el.style.top = `${L.y}px`;
   }
 }
 
@@ -667,17 +874,17 @@ function renderEventLog(): void {
 function updateHUD(f: Frame): void {
   const m = f.m;
   const floodWan = m.floodArea / 10000;
-  mFlood.textContent = floodWan.toFixed(2);
-  mDepth.textContent = m.maxDepth.toFixed(2);
-  mTraffic.textContent = String(Math.round(m.traffic));
-  mEnergy.textContent = String(Math.round(m.energy));
-  mRiver.textContent = `${m.riverLevel.toFixed(2)} m`;
-  mRunoff.textContent = `${m.runoff.toFixed(1)} m³/s`;
-  mTank.textContent = `${m.tankStored.toFixed(0)} m³`;
+  setHudText(mFlood, floodWan.toFixed(2));
+  setHudText(mDepth, m.maxDepth.toFixed(2));
+  setHudText(mTraffic, String(Math.round(m.traffic)));
+  setHudText(mEnergy, String(Math.round(m.energy)));
+  setHudText(mRiver, `${m.riverLevel.toFixed(2)} m`);
+  setHudText(mRunoff, `${m.runoff.toFixed(1)} m³/s`);
+  setHudText(mTank, `${m.tankStored.toFixed(0)} m³`);
 
-  barFlood.style.width = `${clamp((floodWan / 0.7) * 100, 0, 100)}%`;
-  barTraffic.style.width = `${clamp(m.traffic, 0, 100)}%`;
-  barEnergy.style.width = `${clamp(((m.energy - 55) / 110) * 100, 0, 100)}%`;
+  setHudWidth(barFlood, `${clamp((floodWan / 0.7) * 100, 0, 100)}%`);
+  setHudWidth(barTraffic, `${clamp(m.traffic, 0, 100)}%`);
+  setHudWidth(barEnergy, `${clamp(((m.energy - 55) / 110) * 100, 0, 100)}%`);
 
   cardFlood.classList.toggle('alert', m.floodArea > 500);
   cardDepth.classList.toggle('alert', m.maxDepth > 0.35);
@@ -695,10 +902,10 @@ function updateHUD(f: Frame): void {
     const idx = clamp(Math.floor(replayIdx), 0, maxIdx);
     tlSlider.value = String(idx);
     const base = sim.history[0]?.t ?? 0;
-    tlTime.textContent = `回放 ${fmtTime(f.t - base)} / 00:30`;
+    setHudText(tlTime, `回放 ${fmtTime(f.t - base)} / 00:30`);
   } else {
     tlSlider.value = String(maxIdx);
-    tlTime.textContent = `T+${fmtTime(sim.t)} / 滚动窗口 00:30`;
+    setHudText(tlTime, `T+${fmtTime(sim.t)} / 滚动窗口 00:30`);
   }
 
   drawSparkline(spark, sim.history, mode === 'replay' ? clamp(Math.floor(replayIdx), 0, maxIdx) : -1);

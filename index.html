@@ -3,10 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e2a3a'/%3E%3Cpath d='M4 20c4-3 8 3 12 0s8 3 12 0v6H4z' fill='%2338bdf8'/%3E%3Cpath d='M6 15l5-6 4 4 4-7 7 9z' fill='%237dd3fc'/%3E%3C/svg%3E" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="潮汐城市：可回溯的海绵城市交互式沙盘，演示降雨径流、低洼积水与海绵设施的因果链。" />
+    <meta name="theme-color" content="#071521" />
     <title>潮汐城市 · 可回溯的海绵城市沙盘</title>
   </head>
   <body>
+    <noscript>
+      <div class="noscript-warn">本页面为交互式 3D 演示，需要启用 JavaScript 并使用支持 WebGL 的现代浏览器。</div>
+    </noscript>
     <div id="app">
       <!-- 3D 画布挂载点 -->
       <main id="viewport"></main>
@@ -197,8 +202,25 @@
         <div id="bc-body"></div>
       </div>
 
+      <!-- 窄屏（≤1024px）面板抽屉开关与遮罩，桌面端由 CSS 隐藏 -->
+      <button id="fab-left" class="panel-fab left" type="button"
+              aria-label="打开情景参数面板" aria-controls="panel-left" aria-expanded="false">☰ 参数</button>
+      <button id="fab-right" class="panel-fab right" type="button"
+              aria-label="打开实时指标面板" aria-controls="panel-right" aria-expanded="false">指标 ☰</button>
+      <div id="panel-scrim" aria-hidden="true"></div>
+
       <!-- 全局提示 -->
       <div id="toast" hidden></div>
+
+      <!-- 启动失败兜底（默认隐藏，由 main.ts 在初始化异常时显示） -->
+      <div id="fatal-error" role="alert" aria-live="assertive">
+        <div class="fatal-card">
+          <h2>😵 潮汐城市未能启动</h2>
+          <p class="fatal-msg">3D 场景初始化失败：当前浏览器可能不支持 WebGL，或硬件加速被禁用。</p>
+          <pre class="fatal-detail"></pre>
+          <button id="fatal-reload" class="primary-btn" type="button">刷新页面重试</button>
+        </div>
+      </div>
 
       <!-- 加载层 -->
       <div id="loading">

@@ -50,6 +50,12 @@ export class SceneManager {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private projectVec = new THREE.Vector3();
+  // 投影复用：标注每帧调用多次 project，缓存画布 rect 与返回对象，
+  // 避免每帧 N 次 getBoundingClientRect 强制布局和 N 个小对象分配。
+  private viewRect: DOMRect | null = null;
+  private projectOut = { x: 0, y: 0, visible: false };
+  // tank 容量来自静态 layout，只需映射一次
+  private tankCapacities: number[] | null = null;
   private frameAcc = 0;
   private frameCount = 0;
   private slowWindows = 0;
@@ -145,7 +151,10 @@ export class SceneManager {
     this.water.update(frame, this.sim.terrain, this.sim.isRiver, time, rain01);
     this.city.cars.update(frame);
     this.city.setGreenRatio(params.greenRoof);
-    this.city.setTanks(params.tanks, frame.tankLevels, this.sim.layout.tanks.map((t) => t.capacity));
+    if (!this.tankCapacities) {
+      this.tankCapacities = this.sim.layout.tanks.map((t) => t.capacity);
+    }
+    this.city.setTanks(params.tanks, frame.tankLevels, this.tankCapacities);
     this.rain.setIntensity(params.rain);
     this.rain.update(time);
     this.city.updateClouds(time, this.weatherCur);
@@ -157,6 +166,8 @@ export class SceneManager {
     this.weatherCur += (target - this.weatherCur) * 0.06;
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
+    // 每帧只查询一次画布位置，供本帧所有标注投影复用
+    this.viewRect = this.renderer.domElement.getBoundingClientRect();
 
     const bg = this.scene.background as THREE.Color;
     bg.copy(SKY_SUN).lerp(SKY_RAIN, this.weatherCur);
@@ -205,15 +216,18 @@ export class SceneManager {
     return this.city.pickBuilding(this.raycaster);
   }
 
-  /** 世界坐标 → 屏幕像素（用于中文标注），返回是否在相机前方 */
+  /**
+   * 世界坐标 → 屏幕像素（用于中文标注），返回是否在相机前方。
+   * 注意：返回值为复用对象，调用方必须在同一次调用后立即读取，
+   * 不要跨 project 调用保存引用（当前唯一调用方 updateAnnotations 满足）。
+   */
   project(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
     const v = this.projectVec.set(x, y, z).project(this.rig.camera);
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    return {
-      x: (v.x * 0.5 + 0.5) * rect.width,
-      y: (-v.y * 0.5 + 0.5) * rect.height,
-      visible: v.z < 1 && v.z > -1
-    };
+    const rect = this.viewRect ?? this.renderer.domElement.getBoundingClientRect();
+    this.projectOut.x = (v.x * 0.5 + 0.5) * rect.width;
+    this.projectOut.y = (-v.y * 0.5 + 0.5) * rect.height;
+    this.projectOut.visible = v.z < 1 && v.z > -1;
+    return this.projectOut;
   }
 
   /** 主循环上报帧耗时（秒），连续卡顿则自动降一档画质 */
@@ -224,9 +238,10 @@ export class SceneManager {
     const avg = this.frameAcc / this.frameCount;
     this.frameAcc = 0;
     this.frameCount = 0;
+    // 需要连续 2 个慢窗口才降档，避免单次分屏双渲染 / 后台切换造成误降画质
     if (avg > 0.024 && this.quality < 2) {
       this.slowWindows++;
-      if (this.slowWindows >= 1) {
+      if (this.slowWindows >= 2) {
         this.quality++;
         this.applyQuality();
         this.slowWindows = 0;
@@ -251,6 +266,7 @@ export class SceneManager {
   dispose(): void {
     this.resizeObs.disconnect();
     this.rig.dispose();
+    this.rain.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

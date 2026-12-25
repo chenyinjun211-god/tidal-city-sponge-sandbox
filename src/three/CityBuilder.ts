@@ -62,7 +62,28 @@ export class CarSystem {
     layout.cars.forEach((c, i) => this.body.setColorAt(i, new THREE.Color(c.color)));
     layout.parking.forEach((c, i) => this.body.setColorAt(this.movingCount + i, new THREE.Color(c.color)));
     if (this.body.instanceColor) this.body.instanceColor.needsUpdate = true;
+    // 停放车辆位置来自静态 layout，矩阵只需烘焙一次，避免每帧重复计算
+    this.bakeParkedMatrices();
     this.update({ t: 0, m: { traffic: 100 } });
+  }
+
+  /** 将全部静止停放车辆的车身/座舱矩阵写入实例缓冲（仅构造时调用一次） */
+  private bakeParkedMatrices(): void {
+    const L = this.layout;
+    L.parking.forEach((pc, i) => {
+      const k = this.movingCount + i;
+      dummy.position.set(pc.x, 0.12, pc.z);
+      dummy.rotation.set(0, pc.rot, 0);
+      dummy.scale.set(0.82, 0.4, 1.7);
+      dummy.updateMatrix();
+      this.body.setMatrixAt(k, dummy.matrix);
+      dummy.position.set(pc.x, 0.42, pc.z);
+      dummy.scale.set(0.68, 0.34, 0.85);
+      dummy.updateMatrix();
+      this.cabin.setMatrixAt(k, dummy.matrix);
+    });
+    this.body.instanceMatrix.needsUpdate = true;
+    this.cabin.instanceMatrix.needsUpdate = true;
   }
 
   update(frame: FrameLike): void {
@@ -93,19 +114,6 @@ export class CarSystem {
       tmpM.multiplyMatrices(rootM, dummy.matrix);
       this.cabin.setMatrixAt(i, tmpM);
     }
-    // 静止停放车辆
-    L.parking.forEach((pc, i) => {
-      const k = this.movingCount + i;
-      dummy.position.set(pc.x, 0.12, pc.z);
-      dummy.rotation.set(0, pc.rot, 0);
-      dummy.scale.set(0.82, 0.4, 1.7);
-      dummy.updateMatrix();
-      this.body.setMatrixAt(k, dummy.matrix);
-      dummy.position.set(pc.x, 0.42, pc.z);
-      dummy.scale.set(0.68, 0.34, 0.85);
-      dummy.updateMatrix();
-      this.cabin.setMatrixAt(k, dummy.matrix);
-    });
     this.body.instanceMatrix.needsUpdate = true;
     this.cabin.instanceMatrix.needsUpdate = true;
   }

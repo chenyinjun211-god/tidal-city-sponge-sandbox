@@ -1,6 +1,7 @@
 node_modules/
 dist/
 recordings/
+recordings2/
 *.log
 shots/console-log.txt
 .workbuddy/
